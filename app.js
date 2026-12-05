@@ -1,7 +1,7 @@
 /* Moje finance – PWA za branje tabel FINANCE in INVESTICIJE (samo branje, zaklenjeno s PIN-om). */
 'use strict';
 const VER = 'v1';
-const LS = { cfg: 'fa_' + VER + '_cfg', fin: 'fa_' + VER + '_fin', inv: 'fa_' + VER + '_inv', fail: 'fa_' + VER + '_fail' };
+const LS = { cfg: 'fa_' + VER + '_cfg', fin: 'fa_' + VER + '_fin', inv: 'fa_' + VER + '_inv', fail: 'fa_' + VER + '_fail', parser: 'fa_' + VER + '_parser' };
 const LOCK_MS = 5 * 60 * 1000;
 const $app = document.getElementById('app');
 const st = { key: null, cfg: null, data: { fin: null, inv: null }, busy: { fin: false, inv: false }, view: 'home', tab: {}, ui: {}, hiddenAt: 0 };
@@ -86,7 +86,7 @@ function unlockScreen() {
       const key = await deriveKey(pin, unb64(box.salt)); const cfg = await dec(key, box);
       st.key = key; st.cfg = cfg; localStorage.removeItem(LS.fail); st.model = {}; st.ui = {};
       for (const w of ['fin', 'inv']) { const b = localStorage.getItem(LS[w]); if (b) try { st.data[w] = await dec(key, JSON.parse(b)); } catch (e) { } }
-      st.view = 'home'; render(); refresh('fin'); refresh('inv');
+      st.view = 'home'; render(); refresh('fin'); refresh('inv'); checkShared();
       return true;
     } catch (e) {
       f.n++; if (f.n >= 5) f.until = Date.now() + 30000 * Math.pow(2, f.n - 5);
@@ -304,7 +304,7 @@ const FIN = {
       const pc = P.v[hr].indexOf('Premoženje');
       if (pc >= 0) for (let r = hr + 1; r < P.v.length; r++) { const n = D(P, r, pc); if (!n) continue; prem.push([n, D(P, r, pc + 1), dfmt(P.v[r][pc + 2]), D(P, r, pc + 3)]); } }
     const mr = P.v.findIndex(r => String(r[1]).trim() === 'Mesec'); if (mr >= 0) selMon = D(P, mr, 2);
-    return `<div class="monthsel"><button class="ib" data-m="-1" ${idx >= M.months.length - 1 ? 'disabled' : ''}>◀</button><b>${esc(mon)}</b><button class="ib" data-m="1" ${idx <= 0 ? 'disabled' : ''}>▶</button></div>
+    return `${importCard()}<div class="monthsel"><button class="ib" data-m="-1" ${idx >= M.months.length - 1 ? 'disabled' : ''}>◀</button><b>${esc(mon)}</b><button class="ib" data-m="1" ${idx <= 0 ? 'disabled' : ''}>▶</button></div>
       <div class="card"><div class="kpis">
         <div class="kpi"><span>Prilivi</span><b class="pos">${eur(a.pri)}</b></div><div class="kpi"><span>Odhodki</span><b class="neg">${eur(a.odh)}</b></div>
         <div class="kpi"><span>Neto</span><b class="${sgn(a.neto)}">${eur(a.neto)}</b></div><div class="kpi"><span>Stopnja varčevanja</span><b class="${a.rate == null ? '' : a.rate >= 0.2 ? 'pos' : a.rate < 0 ? 'neg' : 'gold'}">${pct(a.rate, 0)}</b></div>
@@ -366,6 +366,7 @@ const FIN = {
 };
 const FIN_BIND = {
   pregled() {
+    bindImport();
     $app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const M = finModel(), i = M.months.indexOf(st.ui.finMon) - (+b.dataset.m); if (M.months[i]) { st.ui.finMon = M.months[i]; render(); } });
     $app.querySelectorAll('[data-k]').forEach(r => r.onclick = () => { st.ui.finF = { q: '', acc: '', kat: r.dataset.k, mon: st.ui.finMon, rev: false }; st.tab.fin = 'gibanja'; render(); });
   },
@@ -398,6 +399,88 @@ const FIN_BIND = {
   },
   stat() { $app.querySelectorAll('tr[data-k]').forEach(r => r.onclick = () => { st.ui.finKat = st.ui.finKat === r.dataset.k ? null : r.dataset.k; render(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight), 50); }); }
 };
+
+
+// ================================================================ UVOZ PDF IZPISKOV (Finance)
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+st.imp = null;   // {lines:[{name,html,cls}], running}
+function importCard() {
+  const I = st.imp;
+  return `<div class="card" style="padding:10px 12px"><div class="row" style="border:0;padding:0">
+      <div class="grow"><div class="b">📥 Uvoz izpiska</div><div class="tiny mut">PDF iz DBS ali Revoluta – več datotek hkrati je v redu.</div></div>
+      <button class="btn" id="impbtn" ${I && I.running ? 'disabled style="opacity:.5"' : ''}>Izberi PDF</button></div>
+      <input type="file" id="impfile" accept="application/pdf,.pdf" multiple style="display:none">
+      <div id="implog">${I ? impLines() : ''}</div></div>`;
+}
+function impLines() { return st.imp.lines.map(l => `<div class="alert ${l.cls || ''}" style="margin:8px 0 0">${l.html}</div>`).join(''); }
+function paintImp() { const el = document.getElementById('implog'); if (el) el.innerHTML = impLines(); const b = document.getElementById('impbtn'); if (b) { b.disabled = !!st.imp.running; b.style.opacity = st.imp.running ? .5 : 1; } }
+function bindImport() {
+  const b = document.getElementById('impbtn'), f = document.getElementById('impfile'); if (!b) return;
+  b.onclick = () => f.click();
+  f.onchange = () => { const L = Array.from(f.files).map(x => ({ name: x.name, blob: x })); f.value = ''; runImport(L); };
+}
+function loadScript(src) { return new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('ni povezave do ' + new URL(src).host)); document.head.appendChild(s); }); }
+async function getParser() {
+  if (window.FinParser) return window.FinParser;
+  let code = null;
+  try { const j = await apiGet(st.cfg.fin + (st.cfg.fin.includes('?') ? '&' : '?') + 'parser=1', st.cfg.k, ''); if (j.parser) { code = j.parser; localStorage.setItem(LS.parser, code); } else if (j.error) throw new Error(j.error); }
+  catch (e) { code = localStorage.getItem(LS.parser); if (!code) throw new Error('razčlenjevalnika ni bilo mogoče naložiti (' + e.message + ')'); }
+  window.FinParser = new Function(code + '\n;return FinParser;')();
+  return window.FinParser;
+}
+async function pdfPages(buf) {
+  await loadScript(PDFJS + 'pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise, pages = [];
+  for (let p = 1; p <= doc.numPages; p++) {   // enako kot Uvoz.html v tabeli
+    const pg = await doc.getPage(p), vp = pg.getViewport({ scale: 1 }), tc = await pg.getTextContent();
+    pages.push({ items: tc.items.filter(i => i.str && i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: vp.height - i.transform[5], w: i.width })) });
+  }
+  return pages;
+}
+function bufB64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+async function apiPost(body) {
+  const r = await fetch(st.cfg.fin, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ k: st.cfg.k }, body)), redirect: 'follow' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function runImport(files) {
+  files = files.filter(f => /\.pdf$/i.test(f.name) || /pdf/.test(f.blob.type || ''));
+  if (!files.length) { toast('Izberi PDF datoteko.'); return; }
+  if (!st.cfg.fin) { toast('Povezava za Finance ni nastavljena.'); return; }
+  st.imp = { lines: [], running: true };
+  if (st.view !== 'fin' || st.tab.fin !== 'pregled') { st.view = 'fin'; st.tab.fin = 'pregled'; render(); } else paintImp();
+  let ok = 0;
+  for (const f of files) {
+    const L = { name: f.name, html: '⏳ ' + esc(f.name) + ' – berem PDF …' }; st.imp.lines.push(L); paintImp();
+    try {
+      const P = await getParser(), buf = await f.blob.arrayBuffer(), parsed = P.parse(await pdfPages(buf.slice(0)));
+      const info = `${esc(parsed.bank)} ${esc(dfmt(parsed.from || ''))} – ${esc(dfmt(parsed.to || ''))}, ${parsed.tx.length} transakcij${parsed.ok ? ' · kontrola ✓' : ' · kontrola ✗'}`;
+      L.html = '⏳ ' + esc(f.name) + `<div class="tiny mut">${info} · zapisujem …</div>`; paintImp();
+      const r = await apiPost({ action: 'import', fileName: f.name, data: parsed, pdf: bufB64(buf) });
+      L.cls = r.ok ? '' : ''; L.html = (r.ok ? '✅ ' : '❌ ') + esc(f.name) + `<div class="tiny mut">${info}</div><div class="small ${r.ok ? 'pos' : 'neg'}">${esc(r.msg || '')}</div>` +
+        (r.saved ? `<div class="tiny mut">📁 ${esc(r.saved)}</div>` : '');
+      if (r.ok) ok++;
+    } catch (e) { L.html = '❌ ' + esc(f.name) + `<div class="small neg">${esc(e && e.message ? e.message : e)}</div>`; }
+    paintImp();
+  }
+  const fin = { html: '⏳ Osvežujem pregled in statistiko v tabeli …' }; st.imp.lines.push(fin); paintImp();
+  try { const r = await apiPost({ action: 'refresh' }); if (!r.ok) throw new Error(r.msg); await refresh('fin', true);
+    fin.html = ok ? '✅ Končano. Rumene vrstice (»za pregled«) popraviš v tabeli.' : 'Končano – nič ni bilo uvoženo.'; }
+  catch (e) { fin.html = '❌ Osvežitev: ' + esc(e.message); }
+  st.imp.running = false;
+  if (st.view === 'fin' && st.tab.fin === 'pregled') render();
+}
+/** PDF-ji, poslani prek »Deli → Moje finance« (shrani jih sw.js). */
+async function checkShared() {
+  if (!('caches' in window)) return;
+  try {
+    const c = await caches.open('fa-share'), keys = await c.keys(); if (!keys.length) return;
+    const files = [];
+    for (const k of keys) { const r = await c.match(k); files.push({ name: decodeURIComponent(r.headers.get('x-name') || 'izpisek.pdf'), blob: await r.blob() }); await c.delete(k); }
+    if (location.search) history.replaceState(null, '', location.pathname);
+    runImport(files);
+  } catch (e) { }
+}
 
 // ================================================================ INVESTICIJE
 const INV_TABS = [['pregled', '📊', 'Pregled'], ['poz', '💼', 'Pozicije'], ['gib', '🧾', 'Gibanja'], ['davki', '🧮', 'Davki'], ['trg', '🌍', 'Trg'], ['ana', '🔬', 'Analiza']];
