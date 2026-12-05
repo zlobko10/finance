@@ -1,6 +1,7 @@
 /* Moje finance – PWA za branje tabel FINANCE in INVESTICIJE (samo branje, zaklenjeno s PIN-om). */
 'use strict';
 const VER = 'v1';
+const BUILD = '2026-12-05.3';   // različica – vidna v ⚙️ Nastavitvah
 const LS = { cfg: 'fa_' + VER + '_cfg', fin: 'fa_' + VER + '_fin', inv: 'fa_' + VER + '_inv', fail: 'fa_' + VER + '_fail', parser: 'fa_' + VER + '_parser' };
 const LOCK_MS = 5 * 60 * 1000;
 const $app = document.getElementById('app');
@@ -152,7 +153,7 @@ function settingsView() {
     <div class="card"><h3>Podatki na telefonu</h3>
       <p class="small mut">Podatki so na telefonu shranjeni šifrirano (s tvojim PIN-om), da aplikacija deluje tudi brez povezave. PIN zaščiti pred priložnostnim vpogledom; glavna zaščita je zaklepanje telefona.</p>
       <button class="row tap" id="wipe" style="width:100%"><span class="grow neg">🗑️ Izbriši vse podatke in nastavitve</span></button></div>
-    <p class="tiny mut c">Moje finance ${VER} · samo branje</p></div>`;
+    <p class="tiny mut c">Moje finance · različica ${BUILD}</p></div>`;
   bindTop();
   $app.querySelector('#chpin').onclick = () => newPinFlow(st.cfg, () => { st.view = 'settings'; render(); });
   $app.querySelector('#lock').onclick = unlockScreen;
@@ -221,7 +222,7 @@ function homeView() {
   $app.innerHTML = `<div class="home"><div class="hd"><h1>Moje <span>finance</span></h1><button class="ib" id="set" aria-label="Nastavitve">⚙️</button></div>
     <button class="bigcard" data-w="fin"><span class="upd">${f ? esc(f.time) : ''}</span><div class="ic">💶</div><h2>FINANCE</h2><div class="kv">${fk}</div></button>
     <button class="bigcard" data-w="inv"><span class="upd">${i ? esc(i.time) : ''}</span><div class="ic">📈</div><h2>INVESTIRANJE</h2><div class="kv">${ik}</div></button>
-    <p class="tiny mut c">🔒 samo branje · zaklene se po 5 min v ozadju</p></div>`;
+    <p class="tiny mut c">🔒 zaklene se po 5 min v ozadju · različica ${BUILD}</p></div>`;
   $app.querySelectorAll('.bigcard').forEach(b => b.onclick = () => { st.view = b.dataset.w; render(); window.scrollTo(0, 0); });
   $app.querySelector('#set').onclick = () => { st.view = 'settings'; render(); };
 }
@@ -304,7 +305,7 @@ const FIN = {
       const pc = P.v[hr].indexOf('Premoženje');
       if (pc >= 0) for (let r = hr + 1; r < P.v.length; r++) { const n = D(P, r, pc); if (!n) continue; prem.push([n, D(P, r, pc + 1), dfmt(P.v[r][pc + 2]), D(P, r, pc + 3)]); } }
     const mr = P.v.findIndex(r => String(r[1]).trim() === 'Mesec'); if (mr >= 0) selMon = D(P, mr, 2);
-    return `${importCard()}<div class="monthsel"><button class="ib" data-m="-1" ${idx >= M.months.length - 1 ? 'disabled' : ''}>◀</button><b>${esc(mon)}</b><button class="ib" data-m="1" ${idx <= 0 ? 'disabled' : ''}>▶</button></div>
+    return `<div class="monthsel"><button class="ib" data-m="-1" ${idx >= M.months.length - 1 ? 'disabled' : ''}>◀</button><b>${esc(mon)}</b><button class="ib" data-m="1" ${idx <= 0 ? 'disabled' : ''}>▶</button></div>
       <div class="card"><div class="kpis">
         <div class="kpi"><span>Prilivi</span><b class="pos">${eur(a.pri)}</b></div><div class="kpi"><span>Odhodki</span><b class="neg">${eur(a.odh)}</b></div>
         <div class="kpi"><span>Neto</span><b class="${sgn(a.neto)}">${eur(a.neto)}</b></div><div class="kpi"><span>Stopnja varčevanja</span><b class="${a.rate == null ? '' : a.rate >= 0.2 ? 'pos' : a.rate < 0 ? 'neg' : 'gold'}">${pct(a.rate, 0)}</b></div>
@@ -361,12 +362,11 @@ const FIN = {
         <div class="small mut">${esc([r[m['Banka']], r[m['Vrsta']], r[m['Valuta']]].filter(Boolean).join(' · '))}</div></div><b style="font-size:19px">${eur(r[m['Stanje']])}</b></div>
         <div class="detail"><div><span>IBAN</span><span>${esc(mask(r[m['IBAN']]))}</span></div><div><span>Stanje na dan</span><span>${esc(dfmt(r[m['Stanje na dan']]))}</span></div>
         <div><span>Zadnji uvoz</span><span>${esc(dfmt(r[m['Zadnji uvoz']]))}</span></div>${num(r[m['Moj delež (%)']]) != null && num(r[m['Moj delež (%)']]) !== 100 ? `<div><span>Moj delež</span><span>${r[m['Moj delež (%)']]} %</span></div>` : ''}
-        ${r[m['Opomba']] ? `<div><span>Opomba</span><span>${esc(r[m['Opomba']])}</span></div>` : ''}</div></div>`).join('')}`;
+        ${r[m['Opomba']] ? `<div><span>Opomba</span><span>${esc(r[m['Opomba']])}</span></div>` : ''}</div></div>`).join('')}${importCard()}`;
   }
 };
 const FIN_BIND = {
   pregled() {
-    bindImport();
     $app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const M = finModel(), i = M.months.indexOf(st.ui.finMon) - (+b.dataset.m); if (M.months[i]) { st.ui.finMon = M.months[i]; render(); } });
     $app.querySelectorAll('[data-k]').forEach(r => r.onclick = () => { st.ui.finF = { q: '', acc: '', kat: r.dataset.k, mon: st.ui.finMon, rev: false }; st.tab.fin = 'gibanja'; render(); });
   },
@@ -397,6 +397,7 @@ const FIN_BIND = {
     on('fq', 'q', 'input'); on('facc', 'acc', 'change'); on('fkat', 'kat', 'change'); on('fmon', 'mon', 'change'); on('frev', 'rev', 'change', v => !!v);
     draw();
   },
+  racuni() { bindImport(); },
   stat() { $app.querySelectorAll('tr[data-k]').forEach(r => r.onclick = () => { st.ui.finKat = st.ui.finKat === r.dataset.k ? null : r.dataset.k; render(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight), 50); }); }
 };
 
@@ -448,7 +449,8 @@ async function runImport(files) {
   if (!files.length) { toast('Izberi PDF datoteko.'); return; }
   if (!st.cfg.fin) { toast('Povezava za Finance ni nastavljena.'); return; }
   st.imp = { lines: [], running: true };
-  if (st.view !== 'fin' || st.tab.fin !== 'pregled') { st.view = 'fin'; st.tab.fin = 'pregled'; render(); } else paintImp();
+  if (st.view !== 'fin' || st.tab.fin !== 'racuni') { st.view = 'fin'; st.tab.fin = 'racuni'; render(); } else paintImp();
+  setTimeout(() => { const c = document.getElementById('implog'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 100);
   let ok = 0;
   for (const f of files) {
     const L = { name: f.name, html: '⏳ ' + esc(f.name) + ' – berem PDF …' }; st.imp.lines.push(L); paintImp();
@@ -468,7 +470,7 @@ async function runImport(files) {
     fin.html = ok ? '✅ Končano. Rumene vrstice (»za pregled«) popraviš v tabeli.' : 'Končano – nič ni bilo uvoženo.'; }
   catch (e) { fin.html = '❌ Osvežitev: ' + esc(e.message); }
   st.imp.running = false;
-  if (st.view === 'fin' && st.tab.fin === 'pregled') render();
+  if (st.view === 'fin' && st.tab.fin === 'racuni') { render(); const c = document.getElementById('implog'); if (c) c.scrollIntoView({ block: 'center' }); }
 }
 /** PDF-ji, poslani prek »Deli → Moje finance« (shrani jih sw.js). */
 async function checkShared() {
