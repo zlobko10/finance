@@ -1,7 +1,7 @@
 /* Moje finance – PWA za branje tabel FINANCE in INVESTICIJE (samo branje, zaklenjeno s PIN-om). */
 'use strict';
 const VER = 'v1';
-const BUILD = '2026-12-05.3';   // različica – vidna v ⚙️ Nastavitvah
+const BUILD = '2026-12-09.1';   // različica – vidna v ⚙️ Nastavitvah
 const LS = { cfg: 'fa_' + VER + '_cfg', fin: 'fa_' + VER + '_fin', inv: 'fa_' + VER + '_inv', fail: 'fa_' + VER + '_fail', parser: 'fa_' + VER + '_parser' };
 const LOCK_MS = 5 * 60 * 1000;
 const $app = document.getElementById('app');
@@ -550,6 +550,12 @@ const INV = {
       <p class="tiny mut c">Popisne liste in XML za eDavke izvoziš v tabeli (meni 📊 Investicije).</p>`;
   },
   trg() {
+    const view = st.ui.trgView || 'trg';
+    const top = `<div class="seg"><button data-v="trg" class="${view === 'trg' ? 'on' : ''}">🌍 Trg in seznam želja</button><button data-v="skn" class="${view === 'skn' ? 'on' : ''}">📡 Skener</button></div>`;
+    if (view === 'skn') return top + sknView();
+    return top + INV.trg0();
+  },
+  trg0() {
     const s = SH('inv', 'TRG'), seg = st.ui.trgSeg || 'all';
     const ind = []; for (let r = 4; r < 19 && r < s.v.length; r++) if (s.v[r][0]) ind.push(r);
     const T = tableOf('TRG', 'Na grafu'), rows = T.rows.filter(r => cv(T, r, 'Ticker') && (seg === 'all' || (seg === 'p' ? cv(T, r, 'Vrsta vrstice') === 'Portfelj' : cv(T, r, 'Vrsta vrstice') !== 'Portfelj') || (seg === 'sig' && /🟢|🟡/.test(cv(T, r, 'Signal')))));
@@ -619,6 +625,26 @@ function posDetail(tk) {
       <div><span>Naslednji nižji razred</span><span>${esc(dfmt(cv(D2, x, 'Naslednji nižji razred')))} (${esc(cd(D2, x, 'Dni do nižjega razreda'))} dni)</span></div><div><span>Davek, če prodam danes</span><span>${esc(cd(D2, x, 'Davek, če prodam danes'))}</span></div></div>`).join('') || '<div class="empty small">Ni lotov.</div>'}</div>
     <div class="card"><h3>Transakcije</h3>${tr.map(x => `<div class="row"><div class="grow"><div class="b small">${esc(cv(TR, x, 'Tip'))} · ${esc(cd(TR, x, 'Količina'))} kos</div><div class="tiny mut">${esc(dfmt(cv(TR, x, 'Datum')))} · ${esc(cv(TR, x, 'Broker / platforma'))}</div></div><b>${esc(cd(TR, x, 'Skupaj EUR (s provizijo)'))}</b></div>`).join('') || '<div class="empty small">Ni transakcij.</div>'}</div>`;
 }
+
+function sknView() {
+  const s = SH('inv', 'SKENER'); if (!s.v.length) return '<div class="empty">List SKENER še ne obstaja – v tabeli zaženi »⚙️ Namesti / posodobi« in »📡 Zaženi skener«.</div>';
+  const h = headerIdx(s, 'Analiziraj'), status = D(s, 3, 3), topN = num(s.v[8] && s.v[8][1]) || 10;
+  const rows = []; if (h >= 0) for (let r = h + 1; r < s.v.length; r++) if (s.v[r][2]) rows.push(r);
+  const fc = f => /padec|dno|pod/i.test(f) ? (/kljub/i.test(f) ? 'o' : 'r') : /skok|vrh|nad/i.test(f) ? 'g' : 'y';
+  const chips = r => String(s.v[r][5] || '').split(' · ').filter(Boolean).map(f => chip(f, fc(f))).join(' ');
+  const card = r => { const c = num(s.v[r][8]), L = [14, 15].map(k => s.links && s.links[r + ',' + k] ? `<div class="small" style="margin-top:4px">📰 <a href="${esc(s.links[r + ',' + k])}" target="_blank" rel="noopener">${esc(D(s, r, k))}</a></div>` : '').join('');
+    return `<div class="card"><div class="row" style="border:0;padding:0"><div class="grow"><div class="ttl"><span class="tiny mut">${esc(s.v[r][1])}.</span> <b>${esc(s.v[r][2])}</b> <span class="small mut">${esc(s.v[r][3])}</span></div>
+      <div class="tiny mut">${esc(s.v[r][4])}</div></div><div class="r"><b>${esc(D(s, r, 6))}</b> <span class="tiny mut">${esc(s.v[r][7])}</span><div class="small ${sgn(c)}">${esc(D(s, r, 8))}</div></div></div>
+      <div style="margin:8px 0 4px">${chips(r)}</div><div class="tiny mut">promet ${esc(D(s, r, 9)) || '—'} · od vrha ${esc(D(s, r, 10)) || '—'} · nad 200 dni: ${esc(s.v[r][11]) || '—'}</div>
+      ${s.v[r][13] ? `<div class="para">${esc(s.v[r][13])}</div>` : ''}${L}</div>`; };
+  const rest = rows.slice(topN), lim = st.ui.sknAll ? rest.length : 30;
+  return `<div class="alert">${esc(status)}</div>${rows.slice(0, topN).map(card).join('') || '<div class="empty">Danes ni nenavadnosti.</div>'}
+    ${rest.length ? `<div class="card" style="padding:4px 12px"><h3 style="margin-top:10px">Ostale zastavice (${rest.length})</h3>${rest.slice(0, lim).map(r => { const c = num(s.v[r][8]);
+      return `<div class="row"><div class="grow"><div class="ttl"><b>${esc(s.v[r][2])}</b> <span class="small mut">${esc(s.v[r][3])}</span></div><div style="margin-top:3px">${chips(r)}</div></div>
+        <div class="r"><div class="small ${sgn(c)}">${esc(D(s, r, 8))}</div><div class="tiny mut">${esc(D(s, r, 9))}</div></div></div>`; }).join('')}
+      ${rest.length > lim ? '<button class="more" id="sknmore">Pokaži vse</button>' : ''}</div>` : ''}
+    <p class="tiny mut c">Zastavice kažejo nenavadnosti – niso priporočilo za nakup. Analizo papirja sprožiš s kljukico na listu SKENER.</p>`;
+}
 function deadlines() {
   const t = new Date(), y = t.getFullYear(), wd = d => { while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); return d; };
   let dl = wd(new Date(y, 1, 28)); if (dl < new Date(y, t.getMonth(), t.getDate())) dl = wd(new Date(y + 1, 1, 28));
@@ -650,6 +676,8 @@ const INV_BIND = {
   },
   davki() { },
   trg() {
+    $app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { st.ui.trgView = b.dataset.v; render(); });
+    const sm = document.getElementById('sknmore'); if (sm) sm.onclick = () => { st.ui.sknAll = true; render(); };
     $app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { st.ui.trgSeg = b.dataset.g; render(); });
     const s = SH('inv', 'TRG');
     $app.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { const d = document.getElementById('x' + b.dataset.x); d.innerHTML = d.innerHTML ? '' : `<div class="detail" style="display:block">${esc(D(s, +b.dataset.x, 5))}</div>`; });
