@@ -406,10 +406,26 @@ const FIN_BIND = {
 // ================================================================ UVOZ PDF IZPISKOV (Finance)
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
 st.imp = null;   // {lines:[{name,html,cls}], running}
+// URL spletne aplikacije tabele INVESTICIJE (Deploy → Web app). Ključ je isti kot APP_TOKEN v obeh tabelah.
+const INV_URL = 'https://script.google.com/macros/s/AKfycbxvA4ytez9uzyAlMg_nf3QPa4IuTv3oFhPumSSeaslSAh3q4Yd6Ie8E0T82m-O9lzf1tg/exec';
+const INV_BANKS = ['Interactive Brokers', 'Trade Republic'];
+function pagesToText(pages) {
+  return pages.map(pg => {
+    const its = pg.items.slice().sort((a, b) => a.y - b.y || a.x - b.x), out = [];
+    its.forEach(it => { const L = out.length ? out[out.length - 1] : null; if (L && Math.abs(L.y - it.y) <= 2) L.items.push(it); else out.push({ y: it.y, items: [it] }); });
+    return out.map(L => L.items.sort((a, b) => a.x - b.x).map(i => i.s).join(' ')).join('\n');
+  }).join('\n');
+}
+async function invPost(body) {
+  if (!INV_URL || INV_URL.startsWith('PASTE')) throw new Error('v aplikaciji manjka URL tabele INVESTICIJE');
+  const r = await fetch(INV_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ k: st.cfg.k }, body)), redirect: 'follow' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
 function importCard() {
   const I = st.imp;
   return `<div class="card" style="padding:10px 12px"><div class="row" style="border:0;padding:0">
-      <div class="grow"><div class="b">📥 Uvoz izpiska</div><div class="tiny mut">PDF (DBS, Revolut, Trade Republic) ali CSV (Trade Republic) – več datotek hkrati je v redu.</div></div>
+      <div class="grow"><div class="b">📥 Uvoz izpiska</div><div class="tiny mut">DBS in Revolut (PDF) gredo v Finance; IBKR in Trade Republic (PDF ali CSV) v Investicije. Več datotek hkrati je v redu.</div></div>
       <button class="btn" id="impbtn" ${I && I.running ? 'disabled style="opacity:.5"' : ''}>Izberi datoteke</button></div>
       <input type="file" id="impfile" accept="application/pdf,.pdf,text/csv,.csv" multiple style="display:none">
       <div id="implog">${I ? impLines() : ''}</div></div>`;
@@ -456,14 +472,25 @@ async function runImport(files) {
   for (const f of files) {
     const L = { name: f.name, html: '⏳ ' + esc(f.name) + ' – berem datoteko …' }; st.imp.lines.push(L); paintImp();
     try {
-      const isCsv = /\.csv$/i.test(f.name), P = await getParser(), buf = await f.blob.arrayBuffer();
-      const parsed = isCsv ? P.parseText(new TextDecoder('utf-8').decode(buf), f.name) : P.parse(await pdfPages(buf.slice(0)));
+      const isCsv = /\.csv$/i.test(f.name), P = await getParser(), buf = await f.blob.arrayBuffer(), b64 = bufB64(buf);
+      let parsed, pages = null, text = null;
+      if (isCsv) { text = new TextDecoder('utf-8').decode(buf); parsed = P.parseText(text, f.name); }
+      else { pages = await pdfPages(buf.slice(0)); parsed = P.parse(pages); }
       const info = `${esc(parsed.bank)} ${esc(dfmt(parsed.from || ''))} – ${esc(dfmt(parsed.to || ''))}, ${parsed.tx.length} transakcij${parsed.ok ? ' · kontrola ✓' : ' · kontrola ✗'}`;
-      L.html = '⏳ ' + esc(f.name) + `<div class="tiny mut">${info} · zapisujem …</div>`; paintImp();
-      const r = await apiPost({ action: 'import', fileName: f.name, data: parsed, pdf: bufB64(buf), mime: isCsv ? 'text/csv' : 'application/pdf' });
-      L.cls = r.ok ? '' : ''; L.html = (r.ok ? '✅ ' : '❌ ') + esc(f.name) + `<div class="tiny mut">${info}</div><div class="small ${r.ok ? 'pos' : 'neg'}">${esc(r.msg || '')}</div>` +
-        (r.saved ? `<div class="tiny mut">📁 ${esc(r.saved)}</div>` : '');
-      if (r.ok) ok++;
+      if (INV_BANKS.indexOf(parsed.bank) >= 0) {   // IBKR in Trade Republic → INVESTICIJE
+        if (!text) text = pagesToText(pages);
+        L.html = '⏳ ' + esc(f.name) + `<div class="tiny mut">${info} · pošiljam v INVESTICIJE …</div>`; paintImp();
+        const r = await invPost({ action: 'import_inv', fileName: f.name, bank: parsed.bank, text: text, file: b64, mime: isCsv ? 'text/csv' : 'application/pdf' });
+        L.html = (r.ok ? '✅ ' : '❌ ') + esc(f.name) + `<div class="tiny mut">${info} → Investicije</div><div class="small ${r.ok ? 'pos' : 'neg'}">${esc(r.msg || '')}</div>` +
+          (r.saved ? `<div class="tiny mut">📁 ${esc(r.saved)}</div>` : '');
+        if (r.ok) ok++;
+      } else {                                      // DBS / Revolut → Finance
+        L.html = '⏳ ' + esc(f.name) + `<div class="tiny mut">${info} · zapisujem …</div>`; paintImp();
+        const r = await apiPost({ action: 'import', fileName: f.name, data: parsed, pdf: b64, mime: 'application/pdf' });
+        L.html = (r.ok ? '✅ ' : '❌ ') + esc(f.name) + `<div class="tiny mut">${info}</div><div class="small ${r.ok ? 'pos' : 'neg'}">${esc(r.msg || '')}</div>` +
+          (r.saved ? `<div class="tiny mut">📁 ${esc(r.saved)}</div>` : '');
+        if (r.ok) ok++;
+      }
     } catch (e) { L.html = '❌ ' + esc(f.name) + `<div class="small neg">${esc(e && e.message ? e.message : e)}</div>`; }
     paintImp();
   }
