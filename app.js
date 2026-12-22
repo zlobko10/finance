@@ -408,9 +408,9 @@ st.imp = null;   // {lines:[{name,html,cls}], running}
 function importCard() {
   const I = st.imp;
   return `<div class="card" style="padding:10px 12px"><div class="row" style="border:0;padding:0">
-      <div class="grow"><div class="b">📥 Uvoz izpiska</div><div class="tiny mut">PDF iz DBS ali Revoluta – več datotek hkrati je v redu.</div></div>
-      <button class="btn" id="impbtn" ${I && I.running ? 'disabled style="opacity:.5"' : ''}>Izberi PDF</button></div>
-      <input type="file" id="impfile" accept="application/pdf,.pdf" multiple style="display:none">
+      <div class="grow"><div class="b">📥 Uvoz izpiska</div><div class="tiny mut">PDF (DBS, Revolut, Trade Republic) ali CSV (Trade Republic) – več datotek hkrati je v redu.</div></div>
+      <button class="btn" id="impbtn" ${I && I.running ? 'disabled style="opacity:.5"' : ''}>Izberi datoteke</button></div>
+      <input type="file" id="impfile" accept="application/pdf,.pdf,text/csv,.csv" multiple style="display:none">
       <div id="implog">${I ? impLines() : ''}</div></div>`;
 }
 function impLines() { return st.imp.lines.map(l => `<div class="alert ${l.cls || ''}" style="margin:8px 0 0">${l.html}</div>`).join(''); }
@@ -445,20 +445,21 @@ async function apiPost(body) {
   return r.json();
 }
 async function runImport(files) {
-  files = files.filter(f => /\.pdf$/i.test(f.name) || /pdf/.test(f.blob.type || ''));
-  if (!files.length) { toast('Izberi PDF datoteko.'); return; }
+  files = files.filter(f => /\.(pdf|csv)$/i.test(f.name) || /pdf|csv/.test(f.blob.type || ''));
+  if (!files.length) { toast('Izberi PDF ali CSV datoteko.'); return; }
   if (!st.cfg.fin) { toast('Povezava za Finance ni nastavljena.'); return; }
   st.imp = { lines: [], running: true };
   if (st.view !== 'fin' || st.tab.fin !== 'racuni') { st.view = 'fin'; st.tab.fin = 'racuni'; render(); } else paintImp();
   setTimeout(() => { const c = document.getElementById('implog'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 100);
   let ok = 0;
   for (const f of files) {
-    const L = { name: f.name, html: '⏳ ' + esc(f.name) + ' – berem PDF …' }; st.imp.lines.push(L); paintImp();
+    const L = { name: f.name, html: '⏳ ' + esc(f.name) + ' – berem datoteko …' }; st.imp.lines.push(L); paintImp();
     try {
-      const P = await getParser(), buf = await f.blob.arrayBuffer(), parsed = P.parse(await pdfPages(buf.slice(0)));
+      const isCsv = /\.csv$/i.test(f.name), P = await getParser(), buf = await f.blob.arrayBuffer();
+      const parsed = isCsv ? P.parseText(new TextDecoder('utf-8').decode(buf), f.name) : P.parse(await pdfPages(buf.slice(0)));
       const info = `${esc(parsed.bank)} ${esc(dfmt(parsed.from || ''))} – ${esc(dfmt(parsed.to || ''))}, ${parsed.tx.length} transakcij${parsed.ok ? ' · kontrola ✓' : ' · kontrola ✗'}`;
       L.html = '⏳ ' + esc(f.name) + `<div class="tiny mut">${info} · zapisujem …</div>`; paintImp();
-      const r = await apiPost({ action: 'import', fileName: f.name, data: parsed, pdf: bufB64(buf) });
+      const r = await apiPost({ action: 'import', fileName: f.name, data: parsed, pdf: bufB64(buf), mime: isCsv ? 'text/csv' : 'application/pdf' });
       L.cls = r.ok ? '' : ''; L.html = (r.ok ? '✅ ' : '❌ ') + esc(f.name) + `<div class="tiny mut">${info}</div><div class="small ${r.ok ? 'pos' : 'neg'}">${esc(r.msg || '')}</div>` +
         (r.saved ? `<div class="tiny mut">📁 ${esc(r.saved)}</div>` : '');
       if (r.ok) ok++;
