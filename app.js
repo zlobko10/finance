@@ -362,6 +362,7 @@ const FIN = {
         <div class="small mut">${esc([r[m['Banka']], r[m['Vrsta']], r[m['Valuta']]].filter(Boolean).join(' · '))}</div></div><b style="font-size:19px">${eur(r[m['Stanje']])}</b></div>
         <div class="detail"><div><span>IBAN</span><span>${esc(mask(r[m['IBAN']]))}</span></div><div><span>Stanje na dan</span><span>${esc(dfmt(r[m['Stanje na dan']]))}</span></div>
         <div><span>Zadnji uvoz</span><span>${esc(dfmt(r[m['Zadnji uvoz']]))}</span></div>${num(r[m['Moj delež (%)']]) != null && num(r[m['Moj delež (%)']]) !== 100 ? `<div><span>Moj delež</span><span>${r[m['Moj delež (%)']]} %</span></div>` : ''}
+        ${m['Vrednost investicij (€)'] != null && num(r[m['Vrednost investicij (€)']]) ? `<div><span>Investicije</span><span>${eur(r[m['Vrednost investicij (€)']])}</span></div><div><span>Denar + investicije</span><span>${eur((num(r[m['Stanje']]) || 0) + num(r[m['Vrednost investicij (€)']]))}</span></div>` : ''}
         ${r[m['Opomba']] ? `<div><span>Opomba</span><span>${esc(r[m['Opomba']])}</span></div>` : ''}</div></div>`).join('')}${importCard()}`;
   }
 };
