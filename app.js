@@ -4,7 +4,7 @@ const VER = 'v1';
 // Ena tabela (ena aplikacija, en URL): Web app URL spletne aplikacije FINANCE.
 const APP_URL = 'https://script.google.com/macros/s/AKfycbwGhvxsVz8KgG-CjQ0iWkDcx1XRz8qiE9hvdxbXwib0w31_kuVTeBe3pAEpoRe48J2eZQ/exec';
 function normCfg(c) { return Object.assign({}, c, { fin: APP_URL, inv: APP_URL }); }
-const BUILD = '2026-12-23.3';   // različica – vidna v ⚙️ Nastavitvah
+const BUILD = '2026-12-23.4';   // različica – vidna v ⚙️ Nastavitvah
 const LS = { cfg: 'fa_' + VER + '_cfg', fin: 'fa_' + VER + '_fin', inv: 'fa_' + VER + '_inv', fail: 'fa_' + VER + '_fail', parser: 'fa_' + VER + '_parser' };
 const LOCK_MS = 5 * 60 * 1000;
 const $app = document.getElementById('app');
@@ -266,7 +266,8 @@ function homeView() {
   const f = st.data.fin, i = st.data.inv;
   let fk = '<div><span class="mut small">ni podatkov</span></div>', ik = fk;
   if (f) { const m = finModel(), last = m.months[0], a = last ? m.agg(last) : null;
-    fk = `<div><span class="mut small">Neto premoženje</span><b>${esc(m.netWorth)}</b></div>` + (a ? `<div><span class="mut small">Neto ${esc(last)}</span><b class="${sgn(a.neto)}">${eur(a.neto)}</b></div>` : ''); }
+    const den = accRows_().reduce((t, x) => t + x.denar, 0);
+    fk = `<div><span class="mut small">Denar</span><b>${esc(eur(den))}</b></div>` + (a ? `<div><span class="mut small">Neto ${esc(last)}</span><b class="${sgn(a.neto)}">${eur(a.neto)}</b></div>` : ''); }
   if (i) { const p = SH('inv', 'PORTFELJ');
     ik = `<div><span class="mut small">Vrednost naložb</span><b>${esc(D(p, 3, 0))}</b></div><div><span class="mut small">Skupni D/I</span><b class="${sgn(num(p.v[3] && p.v[3][10]))}">${esc(D(p, 3, 10))}</b></div>`; }
   const nb = nwBreak(); let nk = '<div><span class="mut small">ni podatkov</span></div>';
