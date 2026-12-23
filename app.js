@@ -4,7 +4,7 @@ const VER = 'v1';
 // Ena tabela (ena aplikacija, en URL): Web app URL spletne aplikacije FINANCE.
 const APP_URL = 'https://script.google.com/macros/s/AKfycbwGhvxsVz8KgG-CjQ0iWkDcx1XRz8qiE9hvdxbXwib0w31_kuVTeBe3pAEpoRe48J2eZQ/exec';
 function normCfg(c) { return Object.assign({}, c, { fin: APP_URL, inv: APP_URL }); }
-const BUILD = '2026-12-23.2';   // različica – vidna v ⚙️ Nastavitvah
+const BUILD = '2026-12-23.3';   // različica – vidna v ⚙️ Nastavitvah
 const LS = { cfg: 'fa_' + VER + '_cfg', fin: 'fa_' + VER + '_fin', inv: 'fa_' + VER + '_inv', fail: 'fa_' + VER + '_fail', parser: 'fa_' + VER + '_parser' };
 const LOCK_MS = 5 * 60 * 1000;
 const $app = document.getElementById('app');
@@ -221,32 +221,40 @@ function render() {
 }
 
 // ---------------------------------------------------------------- domov
+// Aktivni računi iz B · Računi (brez zaprtih), z upoštevanim deležem
+function accRows_() {
+  const R = SH('fin', 'Računi'), h = headerIdx(R, 'Račun');
+  if (h < 0) return [];
+  const m = colMap(R.v[h] || []);
+  const share = r => (num(r[m['Moj delež (%)']]) == null ? 100 : num(r[m['Moj delež (%)']])) / 100;
+  return R.v.slice(h + 1).filter(r => r[0] && String(r[m['Status']] || '').toLowerCase() !== 'zaprt')
+    .map(r => ({ name: r[0], denar: (num(r[m['Stanje (denar)']]) || 0) * share(r), inv: (num(r[m['Vrednost investicij (€)']]) || 0) * share(r) }));
+}
+// Neto premoženje: denar in naložbe iz računov, premičnine/nepremičnine/dolgovi iz P · Pregled.
+// Skupni znesek je vsota komponent (ne ročno vpisana vrednost).
 function nwBreak() {
-  const p = SH('fin', 'Pregled'), out = { denar: 0, inv: 0, prem: 0, nepr: 0, dolg: 0, total: 0 };
-  if (!p.v || !p.v.length) return null;
-  let found = false;
-  p.v.forEach((r, i) => { if (i < 9) return; const l = String(r[11] || '');
+  const p = SH('fin', 'Pregled'), acc = accRows_();
+  if (!acc.length && (!p.v || !p.v.length)) return null;
+  const out = { denar: 0, inv: 0, prem: 0, nepr: 0, dolg: 0, total: 0, acc };
+  acc.forEach(a => { out.denar += a.denar; out.inv += a.inv; });
+  (p.v || []).forEach((r, i) => { if (i < 9) return; const l = String(r[11] || ''); if (!l) return;
     const v = num(r[14]) || 0;
-    if (!l) return;
-    if (l.startsWith('Investicije')) { out.inv = v; found = true; }
-    else if (l === 'Premičnine') out.prem = v;
+    if (l === 'Premičnine') out.prem = v;
     else if (l === 'Nepremičnine') out.nepr = v;
-    else if (l.startsWith('Dolgovi')) out.dolg = v;
-    else if (l === 'NETO PREMOŽENJE') out.total = v;
-    else if (!found) out.denar += v; });
-  return found ? out : null;
+    else if (l.startsWith('Dolgovi')) out.dolg = v; });
+  out.total = out.denar + out.inv + out.prem + out.nepr - out.dolg;
+  return out;
 }
 
 function nwView() {
-  const nb = nwBreak(), R = SH('fin', 'Računi'), h = headerIdx(R, 'Račun'), m = colMap(R.v[h < 0 ? 0 : h] || []);
-  const share = r => (num(r[m['Moj delež (%)']]) == null ? 100 : num(r[m['Moj delež (%)']])) / 100;
+  const nb = nwBreak();
   const line = (k, v, cls) => `<div><span>${esc(k)}</span><span class="${cls || ''}">${esc(eur(v))}</span></div>`;
   let body = '<div class="empty">Ni podatkov (v FINANCE zaženi »Osveži pregled in statistiko«).</div>';
   if (nb) {
-    const rows = h < 0 ? [] : R.v.slice(h + 1).filter(r => r[0] && String(r[m['Status']] || '').toLowerCase() !== 'zaprt');
-    const acc = rows.map(r => line(r[0], (num(r[m['Stanje (denar)']]) || 0) * share(r))).join('');
-    body = `<div class="card"><h3>Denar (po računih)</h3><div class="detail">${acc}${line('Skupaj denar', nb.denar)}</div></div>
-      <div class="card"><h3>Naložbe</h3><div class="detail">${line('Vrednost naložb', nb.inv)}</div></div>
+    const accDenar = nb.acc.map(a => line(a.name, a.denar)).join('');
+    const accInv = nb.acc.filter(a => a.inv).map(a => line(a.name, a.inv)).join('');
+    body = `<div class="card"><h3>Denar (po računih)</h3><div class="detail">${accDenar}${line('Skupaj denar', nb.denar)}</div></div>
+      <div class="card"><h3>Naložbe</h3><div class="detail">${accInv}${line('Skupaj naložbe', nb.inv)}</div></div>
       <div class="card"><h3>Premoženje</h3><div class="detail">${line('Premičnine (moj del)', nb.prem)}${line('Nepremičnine (moj del)', nb.nepr)}</div></div>
       <div class="card"><h3>Dolgovi</h3><div class="detail">${line('Odbitek dolgov', -nb.dolg, 'neg')}</div></div>
       <div class="card"><div class="kpis"><div class="kpi wide"><span>Neto premoženje</span><b class="${sgn(nb.total)}">${esc(eur(nb.total))}</b></div></div></div>`;

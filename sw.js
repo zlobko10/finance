@@ -1,6 +1,6 @@
 // Predpomnilnik aplikacije (podatki se NE shranjujejo tu – ti so šifrirani v aplikaciji).
-const CACHE = 'finance-app-2026-12-23.2';
-const FILES = ['./', './index.html', './app.css?b=2026-12-23.2', './app.js?b=2026-12-23.2', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'finance-app-2026-12-23.3';
+const FILES = ['./', './index.html', './app.css?b=2026-12-23.3', './app.js?b=2026-12-23.3', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
