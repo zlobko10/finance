@@ -4,7 +4,7 @@ const VER = 'v1';
 // Ena tabela (ena aplikacija, en URL): Web app URL spletne aplikacije FINANCE.
 const APP_URL = 'https://script.google.com/macros/s/AKfycbwGhvxsVz8KgG-CjQ0iWkDcx1XRz8qiE9hvdxbXwib0w31_kuVTeBe3pAEpoRe48J2eZQ/exec';
 function normCfg(c) { return Object.assign({}, c, { fin: APP_URL, inv: APP_URL }); }
-const BUILD = '2026-12-23.1';   // različica – vidna v ⚙️ Nastavitvah
+const BUILD = '2026-12-23.2';   // različica – vidna v ⚙️ Nastavitvah
 const LS = { cfg: 'fa_' + VER + '_cfg', fin: 'fa_' + VER + '_fin', inv: 'fa_' + VER + '_inv', fail: 'fa_' + VER + '_fail', parser: 'fa_' + VER + '_parser' };
 const LOCK_MS = 5 * 60 * 1000;
 const $app = document.getElementById('app');
@@ -209,6 +209,7 @@ function render() {
   if (!st.key) return unlockScreen();
   if (st.view === 'settings') return settingsView();
   if (st.view === 'home') return homeView();
+  if (st.view === 'nw') { $app.innerHTML = nwView(); bindTop(); return; }
   const w = st.view, tabs = w === 'fin' ? FIN_TABS : INV_TABS;
   if (!st.tab[w]) st.tab[w] = tabs[0][0];
   const d = st.data[w];
@@ -236,6 +237,23 @@ function nwBreak() {
   return found ? out : null;
 }
 
+function nwView() {
+  const nb = nwBreak(), R = SH('fin', 'Računi'), h = headerIdx(R, 'Račun'), m = colMap(R.v[h < 0 ? 0 : h] || []);
+  const share = r => (num(r[m['Moj delež (%)']]) == null ? 100 : num(r[m['Moj delež (%)']])) / 100;
+  const line = (k, v, cls) => `<div><span>${esc(k)}</span><span class="${cls || ''}">${esc(eur(v))}</span></div>`;
+  let body = '<div class="empty">Ni podatkov (v FINANCE zaženi »Osveži pregled in statistiko«).</div>';
+  if (nb) {
+    const rows = h < 0 ? [] : R.v.slice(h + 1).filter(r => r[0] && String(r[m['Status']] || '').toLowerCase() !== 'zaprt');
+    const acc = rows.map(r => line(r[0], (num(r[m['Stanje (denar)']]) || 0) * share(r))).join('');
+    body = `<div class="card"><h3>Denar (po računih)</h3><div class="detail">${acc}${line('Skupaj denar', nb.denar)}</div></div>
+      <div class="card"><h3>Naložbe</h3><div class="detail">${line('Vrednost naložb', nb.inv)}</div></div>
+      <div class="card"><h3>Premoženje</h3><div class="detail">${line('Premičnine (moj del)', nb.prem)}${line('Nepremičnine (moj del)', nb.nepr)}</div></div>
+      <div class="card"><h3>Dolgovi</h3><div class="detail">${line('Odbitek dolgov', -nb.dolg, 'neg')}</div></div>
+      <div class="card"><div class="kpis"><div class="kpi wide"><span>Neto premoženje</span><b class="${sgn(nb.total)}">${esc(eur(nb.total))}</b></div></div></div>`;
+  }
+  return topBar('Neto premoženje', '', false) + `<div class="page">${body}</div>`;
+}
+
 function homeView() {
   const f = st.data.fin, i = st.data.inv;
   let fk = '<div><span class="mut small">ni podatkov</span></div>', ik = fk;
@@ -244,13 +262,11 @@ function homeView() {
   if (i) { const p = SH('inv', 'PORTFELJ');
     ik = `<div><span class="mut small">Vrednost naložb</span><b>${esc(D(p, 3, 0))}</b></div><div><span class="mut small">Skupni D/I</span><b class="${sgn(num(p.v[3] && p.v[3][10]))}">${esc(D(p, 3, 10))}</b></div>`; }
   const nb = nwBreak(); let nk = '<div><span class="mut small">ni podatkov</span></div>';
-  if (nb) nk = `<div><span class="mut small">Denar</span><b>${esc(eur(nb.denar))}</b></div><div><span class="mut small">Naložbe</span><b>${esc(eur(nb.inv))}</b></div>` +
-    `<div><span class="mut small">Premičnine / nepremičnine</span><b>${esc(eur(nb.prem + nb.nepr))}</b></div><div><span class="mut small">Dolgovi</span><b>${esc(eur(-nb.dolg))}</b></div>` +
-    `<div><span class="mut small">Neto premoženje</span><b class="${sgn(nb.total)}">${esc(eur(nb.total))}</b></div>`;
+  if (nb) nk = `<div><span class="mut small">Neto premoženje</span><b class="${sgn(nb.total)}">${esc(eur(nb.total))}</b></div>`;
   $app.innerHTML = `<div class="home"><div class="hd"><h1>Moje <span>finance</span></h1><button class="ib" id="set" aria-label="Nastavitve">⚙️</button></div>
     <button class="bigcard" data-w="fin"><span class="upd">${f ? esc(f.time) : ''}</span><div class="ic">💶</div><h2>FINANCE</h2><div class="kv">${fk}</div></button>
     <button class="bigcard" data-w="inv"><span class="upd">${i ? esc(i.time) : ''}</span><div class="ic">📈</div><h2>INVESTIRANJE</h2><div class="kv">${ik}</div></button>
-    <div class="bigcard" style="cursor:default"><span class="upd"></span><div class="ic">🏠</div><h2>NETO PREMOŽENJE</h2><div class="kv">${nk}</div></div>
+    <button class="bigcard" data-w="nw"><span class="upd"></span><div class="ic">🏠</div><h2>NETO PREMOŽENJE</h2><div class="kv">${nk}</div></button>
     <p class="tiny mut c">🔒 zaklene se po 5 min v ozadju · različica ${BUILD}</p></div>`;
   $app.querySelectorAll('.bigcard').forEach(b => b.onclick = () => { st.view = b.dataset.w; render(); window.scrollTo(0, 0); });
   $app.querySelector('#set').onclick = () => { st.view = 'settings'; render(); };
@@ -382,20 +398,24 @@ const FIN = {
       </table></div></div>${sub}`;
   },
   racuni() {
-    const R = SH('fin', 'Računi'), m = colMap(R.v[0] || []);
-    const rows = R.v.slice(1).filter(r => r[0]);
+    const R = SH('fin', 'Računi'), h = headerIdx(R, 'Račun'), m = colMap(R.v[h < 0 ? 0 : h] || []);
+    const all = h < 0 ? [] : R.v.slice(h + 1).filter(r => r[0]);
+    const closed = r => String(r[m['Status']] || '').toLowerCase() === 'zaprt';
+    const rows = all.filter(r => !closed(r));
     const mask = s => { s = String(s || '').replace(/\s/g, ''); return s.length > 8 ? s.slice(0, 4) + ' •••• ' + s.slice(-4) : s; };
     const share = r => (num(r[m['Moj delež (%)']]) == null ? 100 : num(r[m['Moj delež (%)']])) / 100;
-    const denar = rows.reduce((s, r) => s + (num(r[m['Stanje']]) || 0) * share(r), 0);
-    const inv = rows.reduce((s, r) => s + (num(r[m['Vrednost investicij (€)']]) || 0), 0);
+    const denar = rows.reduce((s, r) => s + (num(r[m['Stanje (denar)']]) || 0) * share(r), 0);
+    const inv = rows.reduce((s, r) => s + (num(r[m['Vrednost investicij (€)']]) || 0) * share(r), 0);
     const stale = d => { const s = String(d || ''); return /^\d{4}-\d{2}-\d{2}/.test(s) && (Date.now() - new Date(s.slice(0, 10)).getTime()) / 86400000 > 45; };
-    return `<div class="card"><div class="kpis"><div class="kpi"><span>Denar skupaj (moj del)</span><b>${eur(denar)}</b></div><div class="kpi"><span>Investicije</span><b>${eur(inv)}</b></div><div class="kpi wide"><span>Skupaj na računih</span><b>${eur(denar + inv)}</b></div></div></div>
-      ${rows.map(r => `<div class="card"><div class="row" style="border:0;padding-top:0"><div class="grow"><div class="b" style="font-size:16px">${esc(r[0])}</div>
-        <div class="small mut">${esc([r[m['Banka']], r[m['Vrsta']], r[m['Valuta']]].filter(Boolean).join(' · '))}</div></div><b style="font-size:19px">${eur(r[m['Stanje']])}</b></div>
+    const card = r => `<div class="card"><div class="row" style="border:0;padding-top:0"><div class="grow"><div class="b" style="font-size:16px">${esc(r[0])}</div>
+        <div class="small mut">${esc([r[m['Banka / broker']], r[m['Vrsta računa']], r[m['Valuta']]].filter(Boolean).join(' · '))}</div></div><b style="font-size:19px">${eur(r[m['Stanje (denar)']])}</b></div>
         <div class="detail"><div><span>IBAN</span><span>${esc(mask(r[m['IBAN']]))}</span></div><div><span>Stanje na dan</span><span>${esc(dfmt(r[m['Stanje na dan']]))}${stale(r[m['Stanje na dan']]) ? ' ⚠ staro več kot 45 dni' : ''}</span></div>
         <div><span>Zadnji uvoz</span><span>${esc(dfmt(r[m['Zadnji uvoz']]))}</span></div>${num(r[m['Moj delež (%)']]) != null && num(r[m['Moj delež (%)']]) !== 100 ? `<div><span>Moj delež</span><span>${r[m['Moj delež (%)']]} %</span></div>` : ''}
-        ${m['Vrednost investicij (€)'] != null && num(r[m['Vrednost investicij (€)']]) ? `<div><span>Investicije</span><span>${eur(r[m['Vrednost investicij (€)']])}</span></div><div><span>Denar + investicije</span><span>${eur((num(r[m['Stanje']]) || 0) + num(r[m['Vrednost investicij (€)']]))}</span></div>` : ''}
-        ${r[m['Opomba']] ? `<div><span>Opomba</span><span>${esc(r[m['Opomba']])}</span></div>` : ''}</div></div>`).join('')}${importCard()}`;
+        ${num(r[m['Vrednost investicij (€)']]) ? `<div><span>Investicije</span><span>${eur(r[m['Vrednost investicij (€)']])}</span></div><div><span>Denar + investicije</span><span>${eur((num(r[m['Stanje (denar)']]) || 0) + num(r[m['Vrednost investicij (€)']]))}</span></div>` : ''}
+        ${r[m['Opomba (identiteta)']] ? `<div><span>Opomba</span><span>${esc(r[m['Opomba (identiteta)']])}</span></div>` : ''}</div></div>`;
+    const closedHtml = all.filter(closed).map(r => `<div class="row"><div class="grow"><div class="b">${esc(r[0])}</div><div class="small mut">zaprt${r[m['Razlog zaprtja / kam je šel preostanek']] ? ' · ' + esc(r[m['Razlog zaprtja / kam je šel preostanek']]) : ''}</div></div></div>`).join('');
+    return `<div class="card"><div class="kpis"><div class="kpi"><span>Denar skupaj (moj del)</span><b>${eur(denar)}</b></div><div class="kpi"><span>Investicije</span><b>${eur(inv)}</b></div><div class="kpi wide"><span>Skupaj na računih</span><b>${eur(denar + inv)}</b></div></div></div>
+      ${rows.map(card).join('')}${closedHtml ? `<div class="card"><h3>Zaprti računi</h3>${closedHtml}</div>` : ''}${importCard()}`;
   }
 };
 const FIN_BIND = {
