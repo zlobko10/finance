@@ -1,7 +1,10 @@
 /* Moje finance – PWA za branje tabel FINANCE in INVESTICIJE (samo branje, zaklenjeno s PIN-om). */
 'use strict';
 const VER = 'v1';
-const BUILD = '2026-12-22.3';   // različica – vidna v ⚙️ Nastavitvah
+// Ena tabela (ena aplikacija, en URL): Web app URL spletne aplikacije FINANCE.
+const APP_URL = 'https://script.google.com/macros/s/AKfycbwGhvxsVz8KgG-CjQ0iWkDcx1XRz8qiE9hvdxbXwib0w31_kuVTeBe3pAEpoRe48J2eZQ/exec';
+function normCfg(c) { return Object.assign({}, c, { fin: APP_URL, inv: APP_URL }); }
+const BUILD = '2026-12-23.1';   // različica – vidna v ⚙️ Nastavitvah
 const LS = { cfg: 'fa_' + VER + '_cfg', fin: 'fa_' + VER + '_fin', inv: 'fa_' + VER + '_inv', fail: 'fa_' + VER + '_fail', parser: 'fa_' + VER + '_parser' };
 const LOCK_MS = 5 * 60 * 1000;
 const $app = document.getElementById('app');
@@ -38,11 +41,12 @@ async function dec(key, box) {
   return JSON.parse(new TextDecoder().decode(pt));
 }
 async function saveCfg(pin, cfg) {
+  cfg = normCfg(cfg);
   const salt = crypto.getRandomValues(new Uint8Array(16)), key = await deriveKey(pin, salt);
   const box = await enc(key, cfg); box.salt = b64(salt);
   localStorage.setItem(LS.cfg, JSON.stringify(box));
   st.key = key; st.cfg = cfg;
-  for (const w of ['fin', 'inv']) if (st.data[w]) await saveData(w);
+  if (st.data.fin) await saveData('fin');
 }
 async function saveData(w) {
   try { localStorage.setItem(LS[w], JSON.stringify(await enc(st.key, st.data[w]))); }
@@ -85,9 +89,9 @@ function unlockScreen() {
     const box = JSON.parse(localStorage.getItem(LS.cfg));
     try {
       const key = await deriveKey(pin, unb64(box.salt)); const cfg = await dec(key, box);
-      st.key = key; st.cfg = cfg; localStorage.removeItem(LS.fail); st.model = {}; st.ui = {};
+      st.key = key; st.cfg = normCfg(cfg); localStorage.removeItem(LS.fail); st.model = {}; st.ui = {};
       for (const w of ['fin', 'inv']) { const b = localStorage.getItem(LS[w]); if (b) try { st.data[w] = await dec(key, JSON.parse(b)); } catch (e) { } }
-      st.view = 'home'; render(); refresh('fin'); refresh('inv'); checkShared();
+      st.data.inv = st.data.fin; st.view = 'home'; render(); refresh('fin'); checkShared();
       return true;
     } catch (e) {
       f.n++; if (f.n >= 5) f.until = Date.now() + 30000 * Math.pow(2, f.n - 5);
@@ -112,22 +116,21 @@ function setupScreen(existing) {
   const c = existing || { fin: '', inv: '', k: '' };
   $app.innerHTML = `<div class="setup"><h1>⚙️ Nastavitev</h1>
     <p class="mut small">Povezave dobiš v vsaki tabeli: Extensions → Apps Script → Deploy → Manage deployments → Web app URL. Ključ je vrednost APP_TOKEN iz Script Properties (v obeh tabelah enak).</p>
-    <label>Povezava – FINANCE (Web app URL)</label><input id="sf" value="${esc(c.fin)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
-    <label>Povezava – INVESTICIJE (Web app URL)</label><input id="si" value="${esc(c.inv)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    <label>Povezava (Web app URL)</label><input id="sf" value="${esc(c.fin || APP_URL)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
     <label>Skrivni ključ (APP_TOKEN)</label><input id="sk" value="${esc(c.k)}" type="password" autocomplete="off">
     <button class="btn full" id="go">Preveri povezavo in nadaljuj</button>
     ${existing ? '<button class="btn sec full" id="back">Nazaj</button>' : ''}
     <div class="err" id="err"></div></div>`;
   $app.querySelector('#go').onclick = async () => {
-    const cfg = { fin: $app.querySelector('#sf').value.trim(), inv: $app.querySelector('#si').value.trim(), k: $app.querySelector('#sk').value.trim() };
+    const cfg = { fin: $app.querySelector('#sf').value.trim() || APP_URL, k: $app.querySelector('#sk').value.trim() }; cfg.inv = cfg.fin;
     const err = $app.querySelector('#err');
     if (!cfg.k || (!cfg.fin && !cfg.inv)) { err.textContent = 'Vpiši vsaj eno povezavo in ključ.'; return; }
     err.textContent = 'Preverjam …';
     const msgs = [];
-    for (const w of ['fin', 'inv']) {
+    for (const w of ['fin']) {
       if (!cfg[w]) continue;
-      try { const j = await apiGet(cfg[w], cfg.k, ''); if (j.error) msgs.push((w === 'fin' ? 'Finance' : 'Investicije') + ': ' + j.error); else st.data[w] = j; }
-      catch (e) { msgs.push((w === 'fin' ? 'Finance' : 'Investicije') + ': povezava ne deluje (' + e.message + ').'); }
+      try { const j = await apiGet(cfg[w], cfg.k, ''); if (j.error) msgs.push('Finance: ' + j.error); else { st.data.fin = j; st.data.inv = j; } }
+      catch (e) { msgs.push('Finance: povezava ne deluje (' + e.message + ').'); }
     }
     if (msgs.length) { err.innerHTML = esc(msgs.join(' ')) + '<br><button class="btn sec" id="anyway" style="margin-top:10px">Vseeno shrani</button>'; $app.querySelector('#anyway').onclick = () => finishSetup(cfg); return; }
     finishSetup(cfg);
@@ -168,18 +171,23 @@ async function apiGet(url, k, h) {
   return r.json();
 }
 async function refresh(w, force) {
-  if (!st.cfg || !st.cfg[w] || st.busy[w]) return;
-  st.busy[w] = true; paintBusy();
+  if (!st.cfg || !st.cfg.fin || st.busy.fin) return;
+  st.busy.fin = st.busy.inv = true; paintBusy();
   try {
-    const j = await apiGet(st.cfg[w], st.cfg.k, force ? '' : (st.data[w] && st.data[w].hash));
-    if (j.error) toast((w === 'fin' ? 'Finance' : 'Investicije') + ': ' + j.error);
+    const j = await apiGet(st.cfg.fin, st.cfg.k, force ? '' : (st.data.fin && st.data.fin.hash));
+    if (j.error) toast('Finance: ' + j.error);
     else if (j.same) { if (force) toast('Ni sprememb.'); }
-    else { st.data[w] = j; st.model = {}; await saveData(w); if (st.view === 'home' || st.view === w) render(); }
+    else { st.data.fin = j; st.data.inv = j; st.model = {}; await saveData('fin'); if (st.view === 'home' || st.view === 'fin' || st.view === 'inv') render(); }
   } catch (e) { toast('Brez povezave – prikazujem shranjene podatke.'); }
-  st.busy[w] = false; paintBusy();
+  st.busy.fin = st.busy.inv = false; paintBusy();
 }
 function paintBusy() { const b = document.getElementById('rf'); if (b) b.classList.toggle('spin', !!st.busy[st.view]); }
-const SH = (w, n) => (st.data[w] && st.data[w].sheets && st.data[w].sheets[n]) || { v: [], d: [] };
+// imena listov v tabeli FINANCE (po združitvi); stara imena iz aplikacije se preslikajo
+const SHEET_NM = { 'Pregled': 'P · Pregled', 'Transakcije': 'B · Transakcije', 'Statistika': 'P · Statistika', 'Računi': 'B · Računi',
+  'Kategorije': 'B · Kategorije', 'PORTFELJ': 'N · Portfelj', 'ZGODOVINA': 'N · Zgodovina', 'STATISTIKA': 'N · Statistika naložb',
+  'TRANSAKCIJE': 'N · Naložbene transakcije', 'DENAR': 'N · Denar brokerjev', 'DAVKI': 'T · DAVKI', 'PRODAJE': 'N · Prodaje',
+  'OPOZORILA': 'A · Opozorila', 'TRG': 'A · Trg', 'ANALIZA': 'A · Analiza', 'ARHIV ANALIZ': 'A · Arhiv analiz', 'SKENER': 'A · Skener' };
+const SH = (w, n) => { const d = st.data.fin, k = SHEET_NM[n] || n; return (d && d.sheets && d.sheets[k]) || { v: [], d: [] }; };
 const D = (s, r, c) => (s.d && s.d[r] && s.d[r][c] != null ? s.d[r][c] : (s.v[r] && s.v[r][c] != null ? String(s.v[r][c]) : ''));
 function headerIdx(s, first) { for (let i = 0; i < s.v.length; i++) if (String(s.v[i][0]).trim() === first) return i; return -1; }
 function colMap(row) { const m = {}; row.forEach((h, i) => { if (h !== '' && m[h] == null) m[String(h).trim()] = i; }); return m; }
@@ -430,8 +438,6 @@ const FIN_BIND = {
 // ================================================================ UVOZ PDF IZPISKOV (Finance)
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
 st.imp = null;   // {lines:[{name,html,cls}], running}
-// URL spletne aplikacije tabele INVESTICIJE (Deploy → Web app). Ključ je isti kot APP_TOKEN v obeh tabelah.
-const INV_URL = 'https://script.google.com/macros/s/AKfycbxvA4ytez9uzyAlMg_nf3QPa4IuTv3oFhPumSSeaslSAh3q4Yd6Ie8E0T82m-O9lzf1tg/exec';
 const INV_BANKS = ['Interactive Brokers', 'Trade Republic'];
 function pagesToText(pages) {
   return pages.map(pg => {
@@ -441,15 +447,15 @@ function pagesToText(pages) {
   }).join('\n');
 }
 async function invPost(body) {
-  if (!INV_URL || INV_URL.startsWith('PASTE')) throw new Error('v aplikaciji manjka URL tabele INVESTICIJE');
-  const r = await fetch(INV_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ k: st.cfg.k }, body)), redirect: 'follow' });
+  if (!st.cfg || !st.cfg.fin) throw new Error('v aplikaciji manjka URL tabele');
+  const r = await fetch(st.cfg.fin, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ k: st.cfg.k }, body)), redirect: 'follow' });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
 function importCard() {
   const I = st.imp;
   return `<div class="card" style="padding:10px 12px"><div class="row" style="border:0;padding:0">
-      <div class="grow"><div class="b">📥 Uvoz izpiska</div><div class="tiny mut">DBS in Revolut (PDF) gredo v Finance; IBKR in Trade Republic (PDF ali CSV) v Investicije. Več datotek hkrati je v redu.</div></div>
+      <div class="grow"><div class="b">📥 Uvoz izpiska</div><div class="tiny mut">Vsi izpiski (DBS, Revolut, IBKR, Trade Republic) gredo v eno tabelo FINANCE. Več datotek hkrati je v redu.</div></div>
       <button class="btn" id="impbtn" ${I && I.running ? 'disabled style="opacity:.5"' : ''}>Izberi datoteke</button></div>
       <input type="file" id="impfile" accept="application/pdf,.pdf,text/csv,.csv" multiple style="display:none">
       <div id="implog">${I ? impLines() : ''}</div></div>`;
